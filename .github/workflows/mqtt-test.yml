@@ -1,0 +1,53 @@
+name: MQTT Regression Test
+
+on:
+  push:
+    branches:
+      - ci/mqtt-session-expiry
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mqtt-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libzmq3-dev pkg-config
+      - name: Prepare directories
+        run: |
+          mkdir -p data log uploads
+          mkdir -p plugins/{sources,sinks,functions,portable}
+      - name: Green - fixed regression test
+        run: |
+          go test -trimpath -v -tags="edgex msgpack script parquet test rpc" ./internal/io/mqtt/v5client -run '^TestSessionExpiryIntervalRange$' -count=1 -timeout=3m
+      - name: Red - reproduce bug with original client
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=internal/io/mqtt/v5client/client.go
+          trap 'git restore -- "$file"' EXIT
+          git show 6f62a56c3794373024f43f6168f0a62c2a2466b0:"$file" > "$file"
+          set +e
+          go test -trimpath -v -tags="edgex msgpack script parquet test rpc" ./internal/io/mqtt/v5client -run '^TestSessionExpiryIntervalRange$' -count=1 -timeout=3m 2>&1 | tee /tmp/mqtt-red.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" -eq 1
+          grep -F -- '--- FAIL: TestSessionExpiryIntervalRange/negative' /tmp/mqtt-red.log
+          grep -F -- '--- FAIL: TestSessionExpiryIntervalRange/overflow' /tmp/mqtt-red.log
+      - name: MQTT package regression and race detection
+        run: |
+          go test -trimpath -race -v -tags="edgex msgpack script parquet test rpc" ./internal/io/mqtt/... -count=1 -timeout=10m
+      - name: Check formatting
+        run: |
+          test -z "$(gofmt -l internal/io/mqtt/v5client/client.go internal/io/mqtt/v5client/client_test.go)"
