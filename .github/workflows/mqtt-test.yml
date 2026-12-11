@@ -44,10 +44,18 @@ jobs:
           set -e
           test "$status" -eq 1
           grep -F -- '--- FAIL: TestSessionExpiryIntervalRange/negative' /tmp/mqtt-red.log
-          grep -F -- '--- FAIL: TestSessionExpiryIntervalRange/overflow' /tmp/mqtt-red.log
+          grep -F -- '--- FAIL: TestSessionExpiryIntervalRange/overflow ' /tmp/mqtt-red.log
+          grep -F -- '--- FAIL: TestSessionExpiryIntervalRange/negative_fraction ' /tmp/mqtt-red.log
+          grep -F -- '--- FAIL: TestSessionExpiryIntervalRange/positive_fraction ' /tmp/mqtt-red.log
       - name: MQTT package regression and race detection
         run: |
           go test -trimpath -race -v -tags="edgex msgpack script parquet test rpc" ./internal/io/mqtt/... -count=1 -timeout=10m
       - name: Check formatting
         run: |
           test -z "$(gofmt -l internal/io/mqtt/v5client/client.go internal/io/mqtt/v5client/client_test.go)"
+
+      - name: Scoped project lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+          args: ./internal/io/mqtt/...

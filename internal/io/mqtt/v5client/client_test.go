@@ -15,6 +15,8 @@
 package v5client
 
 import (
+	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -71,6 +73,7 @@ func TestValidateConfigGeneratesTLSConfig(t *testing.T) {
 func TestSessionExpiryIntervalRange(t *testing.T) {
 	tests := []struct {
 		name    string
+		key     string
 		value   any
 		want    uint32
 		wantErr bool
@@ -83,21 +86,39 @@ func TestSessionExpiryIntervalRange(t *testing.T) {
 		{name: "negative", value: -1, wantErr: true},
 		{name: "overflow", value: int64(4294967296), wantErr: true},
 		{name: "overflow JSON number", value: float64(4294967296), wantErr: true},
+		{name: "integral float", value: float64(60), want: 60},
+		{name: "maximum json.Number", value: json.Number("4294967295"), want: 4294967295},
+		{name: "overflow json.Number", value: json.Number("4294967296"), wantErr: true},
+		{name: "maximum uint64", value: uint64(math.MaxUint64), wantErr: true},
+		{name: "positive fraction", value: 1.5, wantErr: true},
+		{name: "negative fraction", value: -0.5, wantErr: true},
+		{name: "fraction above maximum", value: float64(4294967295.5), wantErr: true},
+		{name: "float32 fraction", value: float32(1.5), wantErr: true},
+		{name: "NaN", value: math.NaN(), wantErr: true},
+		{name: "positive infinity", value: math.Inf(1), wantErr: true},
+		{name: "negative infinity", value: math.Inf(-1), wantErr: true},
+		{name: "case insensitive fraction", key: "SessionExpiryIntervalSeconds", value: 1.5, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := mockContext.NewMockContext("ruleExpiry", "op1")
 			props := map[string]any{"server": "mqtt://127.0.0.1:1883"}
 			if tt.value != nil {
-				props["sessionExpiryIntervalSeconds"] = tt.value
+				key := tt.key
+				if key == "" {
+					key = "sessionExpiryIntervalSeconds"
+				}
+				props[key] = tt.value
 			}
 			c, err := Provision(ctx, "session-expiry-test", props, nil, nil, nil)
 			if tt.wantErr {
-				require.EqualError(t, err, "sessionExpiryIntervalSeconds must be between 0 and 4294967295")
+				require.EqualError(t, err, "sessionExpiryIntervalSeconds must be an integer between 0 and 4294967295")
 				require.Nil(t, c)
 				return
 			}
 			require.NoError(t, err)
+			require.NotNil(t, c)
+			require.NotNil(t, c.pendingCfg)
 			require.Equal(t, tt.want, c.pendingCfg.SessionExpiryInterval)
 		})
 	}

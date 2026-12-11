@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -352,6 +353,22 @@ func (c *Client) ParseMsg(ctx api.StreamContext, msg any) ([]byte, map[string]an
 }
 
 func ValidateConfig(ctx api.StreamContext, props map[string]any) (*ConnectionConfig, error) {
+	const expiryKey = "sessionExpiryIntervalSeconds"
+	const expiryError = "sessionExpiryIntervalSeconds must be an integer between 0 and 4294967295"
+	// MapToStruct truncates floating-point numbers when decoding integer fields.
+	// Validate them before decoding, including case-insensitive config keys.
+	for key, value := range props {
+		if !strings.EqualFold(key, expiryKey) {
+			continue
+		}
+		v := reflect.Indirect(reflect.ValueOf(value))
+		if v.Kind() == reflect.Float32 || v.Kind() == reflect.Float64 {
+			f := v.Float()
+			if !(f >= 0 && f <= math.MaxUint32 && f == math.Trunc(f)) {
+				return nil, errors.New(expiryError)
+			}
+		}
+	}
 	c := &ConnectionConfig{
 		SessionExpiryIntervalSeconds: 60,
 	}
@@ -361,7 +378,7 @@ func ValidateConfig(ctx api.StreamContext, props map[string]any) (*ConnectionCon
 	}
 
 	if c.SessionExpiryIntervalSeconds < 0 || c.SessionExpiryIntervalSeconds > math.MaxUint32 {
-		return nil, errors.New("sessionExpiryIntervalSeconds must be between 0 and 4294967295")
+		return nil, errors.New(expiryError)
 	}
 
 	if c.Server == "" {
