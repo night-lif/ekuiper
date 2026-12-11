@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 	"time"
@@ -62,7 +63,7 @@ type ConnectionConfig struct {
 	Password                     string `json:"password"`
 	EnableClientSession          bool   `json:"enableClientSession"`
 	ClientStatePath              string `json:"clientStatePath"`
-	SessionExpiryIntervalSeconds int    `json:"sessionExpiryIntervalSeconds"`
+	SessionExpiryIntervalSeconds int64  `json:"sessionExpiryIntervalSeconds"`
 	serverUrl                    *url.URL
 	tls                          *tls.Config
 }
@@ -357,6 +358,10 @@ func ValidateConfig(ctx api.StreamContext, props map[string]any) (*ConnectionCon
 	err := cast.MapToStruct(props, c)
 	if err != nil {
 		return nil, err
+	}
+
+	if c.SessionExpiryIntervalSeconds < 0 || c.SessionExpiryIntervalSeconds > math.MaxUint32 {
+		return nil, errors.New("sessionExpiryIntervalSeconds must be between 0 and 4294967295")
 	}
 
 	if c.Server == "" {

@@ -68,6 +68,41 @@ func TestValidateConfigGeneratesTLSConfig(t *testing.T) {
 	require.True(t, cc.tls.InsecureSkipVerify)
 }
 
+func TestSessionExpiryIntervalRange(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   any
+		want    uint32
+		wantErr bool
+	}{
+		{name: "default", want: 60},
+		{name: "zero", value: 0, want: 0},
+		{name: "normal", value: 3600, want: 3600},
+		{name: "maximum", value: int64(4294967295), want: 4294967295},
+		{name: "maximum JSON number", value: float64(4294967295), want: 4294967295},
+		{name: "negative", value: -1, wantErr: true},
+		{name: "overflow", value: int64(4294967296), wantErr: true},
+		{name: "overflow JSON number", value: float64(4294967296), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := mockContext.NewMockContext("ruleExpiry", "op1")
+			props := map[string]any{"server": "mqtt://127.0.0.1:1883"}
+			if tt.value != nil {
+				props["sessionExpiryIntervalSeconds"] = tt.value
+			}
+			c, err := Provision(ctx, "session-expiry-test", props, nil, nil, nil)
+			if tt.wantErr {
+				require.EqualError(t, err, "sessionExpiryIntervalSeconds must be between 0 and 4294967295")
+				require.Nil(t, c)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, c.pendingCfg.SessionExpiryInterval)
+		})
+	}
+}
+
 func TestV5MultiTopicSubscribe(t *testing.T) {
 	server := mqtt.New(nil)
 	// Allow all connections.
